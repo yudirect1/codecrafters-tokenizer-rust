@@ -7,7 +7,7 @@ use std::env;
 use std::fs;
 
 mod file_bytes;
-mod top_pair;
+mod merge;
 
 #[derive(Parser)]
 #[command(version, about = "Rust implementation of OpenAI's GPT-2 Tokenizer", long_about = None)]
@@ -28,6 +28,13 @@ enum Commands {
 
     TopPair {
         file: String,
+    },
+
+    Merge {
+        file: String,
+
+        #[arg(long)]
+        pair: String,
     },
 }
 
@@ -50,9 +57,29 @@ fn main() {
             let data: String = fs::read_to_string(&file).unwrap();
 
             let (num1, num2) =
-                top_pair::find_top_pair(&data).expect("no pair, the content might be empty.");
+                merge::find_top_pair(&data).expect("no pair, the content might be empty.");
 
             println!("[{}, {}]", num1, num2)
+        }
+
+        Some(Commands::Merge { file, pair }) => {
+            let pair: Vec<u32> = pair
+                .split(',')
+                .map(|part| {
+                    part.trim()
+                        .parse::<u32>()
+                        .expect("pair ids must be numbers")
+                })
+                .collect();
+
+            assert_eq!(pair.len(), 2, "pair must contain exactly two ids");
+
+            let data: String = fs::read_to_string(&file).unwrap();
+
+            let ids =
+                merge::tokens_with_merge(&data, &pair).expect("updated sequence of token ids");
+
+            println!("{}", serde_json::to_string(&ids).unwrap())
         }
         _ => {
             eprintln!("your command is not supported, or something unexpected happened.")
