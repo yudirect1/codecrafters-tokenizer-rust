@@ -1,4 +1,3 @@
-use crate::file_bytes::FileBytes;
 use clap::{Parser, Subcommand};
 
 #[allow(unused_imports)]
@@ -36,6 +35,13 @@ enum Commands {
         #[arg(long)]
         pair: String,
     },
+
+    Train {
+        file: String,
+
+        #[arg(long)]
+        num_merges: u32,
+    },
 }
 
 fn main() {
@@ -48,13 +54,14 @@ fn main() {
         // read file as bytes
         Some(Commands::Bytes { file }) => {
             let data: Vec<u8> = fs::read(&file).unwrap();
-            let file_bytes = FileBytes::from_bytes(data);
+            let file_bytes = file_bytes::FileBytes::from_bytes(data);
             println!("{}", serde_json::to_string(&file_bytes.bytes).unwrap());
         }
 
         // find most common token id pair
         Some(Commands::TopPair { file }) => {
             let data: String = fs::read_to_string(&file).unwrap();
+            let data: Vec<u32> = serde_json::from_str(&data).expect("read from json");
 
             let (num1, num2) =
                 merge::find_top_pair(&data).expect("no pair, the content might be empty.");
@@ -80,6 +87,15 @@ fn main() {
                 merge::tokens_with_merge(&data, &pair).expect("updated sequence of token ids");
 
             println!("{}", serde_json::to_string(&ids).unwrap())
+        }
+
+        Some(Commands::Train { file, num_merges }) => {
+            // recursively_merged_tokens is the final trained token vector that contains all merges
+            // pairs consist of each most occurring pair of 1..num_merges
+            let (_recursively_merged_tokens, pairs) =
+                merge::recursive_merge(&file, *num_merges).expect("recursive merge is a training");
+
+            println!("{}", serde_json::to_string(&pairs).unwrap());
         }
         _ => {
             eprintln!("your command is not supported, or something unexpected happened.")

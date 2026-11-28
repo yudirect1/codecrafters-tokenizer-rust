@@ -1,8 +1,48 @@
+use std::fs;
+
 use indexmap::IndexMap;
+
+pub fn recursive_merge(
+    file: &String,
+    times: u32,
+) -> Result<(Vec<u32>, Vec<[u32; 2]>), anyhow::Error> {
+    let mut token_id: u32 = 256;
+    let ids: Vec<u8> = fs::read(file).expect("string to json");
+    let mut ids: Vec<u32> = ids.into_iter().map(u32::from).collect();
+
+    let mut temporary_buf = Vec::new();
+    let mut i = 0;
+
+    // add pair to a vec
+    let mut frequent_pairs: Vec<[u32; 2]> = Vec::new();
+
+    for _ in 0..times {
+        if let Some((num1, num2)) = find_top_pair(&ids) {
+            frequent_pairs.push([num1, num2]);
+            while i < ids.len() {
+                if ids.contains(&token_id) {
+                    token_id += 1;
+                }
+                if i + 1 < ids.len() && num1 == ids[i] && num2 == ids[i + 1] {
+                    temporary_buf.push(token_id);
+                    i += 2;
+                } else {
+                    temporary_buf.push(ids[i]);
+                    i += 1;
+                }
+            }
+            ids = temporary_buf;
+            temporary_buf = Vec::new();
+            i = 0;
+        }
+    }
+
+    Ok((ids, frequent_pairs))
+}
 
 pub fn tokens_with_merge(data: &String, pair: &[u32]) -> Result<Vec<u32>, anyhow::Error> {
     let mut token_id: u32 = 256;
-    let ids: Vec<u32> = serde_json::from_str(data).expect("string to json");
+    let ids: Vec<u32> = serde_json::from_str(data).expect("read from json");
 
     while ids.contains(&token_id) {
         token_id += 1;
@@ -24,7 +64,7 @@ pub fn tokens_with_merge(data: &String, pair: &[u32]) -> Result<Vec<u32>, anyhow
     Ok(merged)
 }
 
-pub fn find_top_pair(data: &String) -> Option<(u32, u32)> {
+pub fn find_top_pair(data: &[u32]) -> Option<(u32, u32)> {
     let pairs = sort(data);
 
     let ((num1, num2), _count) = pairs.iter().next().expect("find the most prevalent pair");
@@ -32,11 +72,10 @@ pub fn find_top_pair(data: &String) -> Option<(u32, u32)> {
     Some((*num1, *num2))
 }
 
-fn sort(data: &String) -> IndexMap<(u32, u32), usize> {
+fn sort(data: &[u32]) -> IndexMap<(u32, u32), usize> {
     let mut pairs: IndexMap<(u32, u32), usize> = IndexMap::new();
-    let ids: Vec<u32> = serde_json::from_str(data).expect("string to json");
 
-    for window in ids.windows(2) {
+    for window in data.windows(2) {
         *pairs.entry((window[0], window[1])).or_insert(0) += 1;
     }
 
