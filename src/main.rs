@@ -42,6 +42,12 @@ enum Commands {
         #[arg(long)]
         num_merges: u32,
     },
+
+    Encode {
+        file: String,
+        #[arg(long)]
+        merges: String,
+    },
 }
 
 fn main() {
@@ -97,6 +103,13 @@ fn main() {
 
             println!("{}", serde_json::to_string(&pairs).unwrap());
         }
+
+        Some(Commands::Encode { file, merges }) => {
+            if let Ok(ids) = merge::encode(&file, &merges) {
+                println!("{:?}", &ids)
+            }
+        }
+
         _ => {
             eprintln!("your command is not supported, or something unexpected happened.")
         }

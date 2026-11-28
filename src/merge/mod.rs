@@ -2,6 +2,38 @@ use std::fs;
 
 use indexmap::IndexMap;
 
+pub fn encode(file: &String, merges: &String) -> Result<Vec<u32>, anyhow::Error> {
+    let merges = fs::read_to_string(merges).expect("read json file");
+    let merges: Vec<[u32; 2]> = serde_json::from_str(&merges).expect("deserialize json");
+
+    let ids: Vec<u8> = fs::read(file).expect("string to json");
+    let mut ids: Vec<u32> = ids.into_iter().map(u32::from).collect();
+
+    let mut i = 0;
+    let mut temporary_buf = Vec::new();
+    let mut token_id = 256;
+
+    for merge in merges {
+        while i < ids.len() {
+            if ids.contains(&token_id) {
+                token_id += 1;
+            }
+            if i + 1 < ids.len() && merge[0] == ids[i] && merge[1] == ids[i + 1] {
+                temporary_buf.push(token_id);
+                i += 2;
+            } else {
+                temporary_buf.push(ids[i]);
+                i += 1;
+            }
+        }
+        ids = temporary_buf;
+        temporary_buf = Vec::new();
+        i = 0;
+    }
+
+    Ok(ids)
+}
+
 pub fn recursive_merge(
     file: &String,
     times: u32,
@@ -66,10 +98,7 @@ pub fn tokens_with_merge(data: &String, pair: &[u32]) -> Result<Vec<u32>, anyhow
 
 pub fn find_top_pair(data: &[u32]) -> Option<(u32, u32)> {
     let pairs = sort(data);
-
-    let ((num1, num2), _count) = pairs.iter().next().expect("find the most prevalent pair");
-
-    Some((*num1, *num2))
+    pairs.iter().next().map(|((a, b), _)| (*a, *b))
 }
 
 fn sort(data: &[u32]) -> IndexMap<(u32, u32), usize> {
