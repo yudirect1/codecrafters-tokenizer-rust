@@ -48,6 +48,12 @@ enum Commands {
         #[arg(long)]
         merges: String,
     },
+
+    Decode {
+        ids: String,
+        #[arg(long)]
+        merges: String,
+    },
 }
 
 fn main() {
@@ -108,6 +114,12 @@ fn main() {
             if let Ok(ids) = merge::encode(&file, &merges) {
                 println!("{:?}", &ids)
             }
+        }
+
+        Some(Commands::Decode { ids, merges }) => {
+            let text = merge::decode(ids, merges).expect("decoded text");
+
+            println!("{}", serde_json::to_string(&text).unwrap())
         }
 
         _ => {

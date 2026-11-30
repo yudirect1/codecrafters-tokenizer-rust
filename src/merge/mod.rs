@@ -2,6 +2,35 @@ use std::fs;
 
 use indexmap::IndexMap;
 
+pub fn decode(file: &String, merges: &String) -> Result<String, anyhow::Error> {
+    let merges: Vec<[u32; 2]> = serde_json::from_str(&fs::read_to_string(merges)?)?;
+    let ids: Vec<u32> = serde_json::from_str(&fs::read_to_string(file)?)?;
+
+    let mut decoded_bytes: Vec<u8> = Vec::new();
+
+    for unicode_byte in ids {
+        let actual_bytes = decode_helper(unicode_byte, merges.clone());
+        decoded_bytes.extend_from_slice(&actual_bytes);
+    }
+
+    Ok(String::from_utf8_lossy(&decoded_bytes).to_string())
+}
+
+fn decode_helper(unicode_byte: u32, merges: Vec<[u32; 2]>) -> Vec<u8> {
+    let mut decoded_bytes = Vec::new();
+    if unicode_byte <= 255 {
+        let unicode_byte: u8 = u8::try_from(unicode_byte).expect("convert byte from u32 to u8");
+        decoded_bytes.push(unicode_byte);
+    } else if unicode_byte >= 256 {
+        let index = usize::try_from(unicode_byte - 256).expect("convert index from u32 to u8");
+        for component in merges[index] {
+            decoded_bytes.extend_from_slice(&decode_helper(component, merges.clone()));
+        }
+    }
+
+    decoded_bytes
+}
+
 pub fn encode(file: &String, merges: &String) -> Result<Vec<u32>, anyhow::Error> {
     let merges = fs::read_to_string(merges).expect("read json file");
     let merges: Vec<[u32; 2]> = serde_json::from_str(&merges).expect("deserialize json");
