@@ -1,5 +1,6 @@
 use fancy_regex::Regex;
 use indexmap::IndexMap;
+use std::collections::HashMap;
 use std::fs;
 
 pub fn decode(file: &String, merges: &String) -> Result<String, anyhow::Error> {
@@ -29,6 +30,98 @@ fn decode_helper(unicode_byte: u32, merges: Vec<[u32; 2]>) -> Vec<u8> {
     }
 
     decoded_bytes
+}
+
+pub fn encode_with_vocab_and_merges(
+    file: &String,
+    vocab_dir: &str,
+    regex: Regex,
+) -> Result<Vec<u32>, anyhow::Error> {
+    let text: String = fs::read_to_string(file).expect("string to json");
+
+    let vocab: HashMap<String, u32> =
+        serde_json::from_str(&fs::read_to_string(format!("{vocab_dir}/vocab.json"))?)?;
+
+    let merges_text = fs::read_to_string(format!("{vocab_dir}/merges.txt"))?;
+
+    let split_merges: Vec<Vec<String>> = merges_text
+        .lines()
+        .skip(1) // skip the "#version:" header
+        .map(|line| line.split(' ').map(str::to_string).collect())
+        .collect();
+
+    let merge_rules: Vec<(u32, u32, u32)> = split_merges
+        .iter()
+        .map(|m| {
+            let merged = format!("{}{}", m[0], m[1]);
+            (vocab[&m[0]], vocab[&m[1]], vocab[&merged])
+        })
+        .collect();
+
+    let chunks: Vec<&str> = regex
+        .find_iter(&text)
+        .map(|m| m.map(|mat| mat.as_str()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let byte_encoder = gpt2_byte_encoder();
+    let chunks: Vec<Vec<u32>> = chunks
+        .iter()
+        .map(|chu| {
+            chu.as_bytes()
+                .iter()
+                .map(|&byte| {
+                    let symbol = byte_encoder[byte as usize].to_string();
+                    vocab[&symbol]
+                })
+                .collect()
+        })
+        .collect();
+
+    let mut ids = Vec::new();
+
+    for mut chunk in chunks {
+        let mut i = 0;
+        let mut temporary_buf = Vec::new();
+
+        for &(left, right, merged) in &merge_rules {
+            if chunk.len() < 2 {
+                break;
+            }
+            while i < chunk.len() {
+                if i + 1 < chunk.len() && left == chunk[i] && right == chunk[i + 1] {
+                    temporary_buf.push(merged);
+                    i += 2;
+                } else {
+                    temporary_buf.push(chunk[i]);
+                    i += 1;
+                }
+            }
+            chunk = temporary_buf;
+            temporary_buf = Vec::new();
+            i = 0;
+        }
+
+        ids.extend_from_slice(&chunk);
+    }
+
+    Ok(ids)
+}
+
+fn gpt2_byte_encoder() -> [char; 256] {
+    let mut bytes: Vec<u32> = (33u32..=126).chain(161..=172).chain(174..=255).collect();
+    let mut chars: Vec<u32> = bytes.clone();
+    let mut extra = 0u32;
+    for b in 0u32..=255 {
+        if !bytes.contains(&b) {
+            bytes.push(b);
+            chars.push(256 + extra);
+            extra += 1;
+        }
+    }
+    let mut table = ['\0'; 256];
+    for (&b, &c) in bytes.iter().zip(chars.iter()) {
+        table[b as usize] = char::from_u32(c).expect("valid char");
+    }
+    table
 }
 
 pub fn encode_with_regex(

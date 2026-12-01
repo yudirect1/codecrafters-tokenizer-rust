@@ -47,9 +47,11 @@ enum Commands {
     Encode {
         file: String,
         #[arg(long)]
-        merges: String,
+        merges: Option<String>,
         #[arg(long)]
         pretokenize: Option<String>,
+        #[arg(long)]
+        vocab: Option<String>,
     },
 
     Decode {
@@ -117,18 +119,38 @@ fn main() {
             file,
             merges,
             pretokenize,
-        }) => match pretokenize.as_deref() {
-            Some("gpt2") => {
+            vocab,
+        }) => match vocab.as_deref() {
+            Some(vocab_dir) => {
                 let re = fancy_regex::Regex::new(r"'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s").expect("new regex pattern");
-                if let Ok(ids) = merge::encode_with_regex(file, merges, re) {
-                    println!("{}", &serde_json::to_string(&ids).expect("ids to json"))
+
+                match merge::encode_with_vocab_and_merges(file, vocab_dir, re) {
+                    Ok(ids) => {
+                        println!("{}", serde_json::to_string(&ids).expect("ids to json"))
+                    }
+                    Err(err) => eprintln!("encode failed: {err}"),
                 }
             }
-            _ => {
-                if let Ok(ids) = merge::encode(&file, &merges) {
-                    println!("{:?}", &ids)
+
+            _ => match pretokenize.as_deref() {
+                Some("gpt2") => {
+                    let re = fancy_regex::Regex::new(r"'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s").expect("new regex pattern");
+                    if let Ok(ids) = merge::encode_with_regex(
+                        file,
+                        &merges.as_deref().expect("merges").to_string(),
+                        re,
+                    ) {
+                        println!("{}", &serde_json::to_string(&ids).expect("ids to json"))
+                    }
                 }
-            }
+                _ => {
+                    if let Ok(ids) =
+                        merge::encode(&file, &merges.as_deref().expect("merges").to_string())
+                    {
+                        println!("{:?}", &ids)
+                    }
+                }
+            },
         },
 
         Some(Commands::Decode { ids, merges }) => {
