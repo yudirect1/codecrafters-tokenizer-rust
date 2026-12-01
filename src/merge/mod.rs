@@ -1,6 +1,6 @@
-use std::fs;
-
+use fancy_regex::Regex;
 use indexmap::IndexMap;
+use std::fs;
 
 pub fn decode(file: &String, merges: &String) -> Result<String, anyhow::Error> {
     let merges: Vec<[u32; 2]> = serde_json::from_str(&fs::read_to_string(merges)?)?;
@@ -29,6 +29,68 @@ fn decode_helper(unicode_byte: u32, merges: Vec<[u32; 2]>) -> Vec<u8> {
     }
 
     decoded_bytes
+}
+
+pub fn encode_with_regex(
+    file: &String,
+    merges: &String,
+    regex: Regex,
+) -> Result<Vec<u32>, anyhow::Error> {
+    let merges = fs::read_to_string(merges).expect("read json file");
+    let merges: Vec<[u32; 2]> = serde_json::from_str(&merges).expect("deserialize json");
+
+    let text: String = fs::read_to_string(file).expect("string to json");
+
+    let chunks: Vec<&str> = regex
+        .find_iter(&text)
+        .map(|m| m.map(|mat| mat.as_str()))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let chunks: Vec<Vec<u32>> = chunks
+        .iter()
+        .map(|chu| {
+            chu.to_string()
+                .into_bytes()
+                .iter()
+                .map(|&byte| u32::from(byte))
+                .collect()
+        })
+        .collect();
+
+    let mut ids = Vec::new();
+
+    for mut chunk in chunks {
+        let mut i = 0;
+        let mut temporary_buf = Vec::new();
+        let mut token_id: u32 = 256;
+
+        for merge in merges.clone() {
+            while i < chunk.len() {
+                if ids.contains(&token_id) {
+                    token_id += 1;
+                }
+                if i + 1 < chunk.len() && merge[0] == chunk[i] && merge[1] == chunk[i + 1] {
+                    if let Some(index) = merges.iter().position(|item| item == &merge) {
+                        temporary_buf.push(256 + index as u32);
+                    } else {
+                        temporary_buf.push(token_id);
+                    }
+
+                    i += 2;
+                } else {
+                    temporary_buf.push(chunk[i]);
+                    i += 1;
+                }
+            }
+            chunk = temporary_buf;
+            temporary_buf = Vec::new();
+            i = 0;
+        }
+
+        ids.extend_from_slice(&chunk);
+    }
+
+    Ok(ids)
 }
 
 pub fn encode(file: &String, merges: &String) -> Result<Vec<u32>, anyhow::Error> {

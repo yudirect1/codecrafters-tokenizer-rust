@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use fancy_regex;
 
 #[allow(unused_imports)]
 use std::env;
@@ -47,6 +48,8 @@ enum Commands {
         file: String,
         #[arg(long)]
         merges: String,
+        #[arg(long)]
+        pretokenize: Option<String>,
     },
 
     Decode {
@@ -110,11 +113,23 @@ fn main() {
             println!("{}", serde_json::to_string(&pairs).unwrap());
         }
 
-        Some(Commands::Encode { file, merges }) => {
-            if let Ok(ids) = merge::encode(&file, &merges) {
-                println!("{:?}", &ids)
+        Some(Commands::Encode {
+            file,
+            merges,
+            pretokenize,
+        }) => match pretokenize.as_deref() {
+            Some("gpt2") => {
+                let re = fancy_regex::Regex::new(r"'(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s").expect("new regex pattern");
+                if let Ok(ids) = merge::encode_with_regex(file, merges, re) {
+                    println!("{}", &serde_json::to_string(&ids).expect("ids to json"))
+                }
             }
-        }
+            _ => {
+                if let Ok(ids) = merge::encode(&file, &merges) {
+                    println!("{:?}", &ids)
+                }
+            }
+        },
 
         Some(Commands::Decode { ids, merges }) => {
             let text = merge::decode(ids, merges).expect("decoded text");
